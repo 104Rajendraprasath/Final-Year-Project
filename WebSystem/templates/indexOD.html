@@ -162,6 +162,7 @@
                         screen.innerHTML = `<div style="font-size:50px">🗡️</div><div style="color:#ff7b72; font-weight:bold; font-size:1.2rem;">LETHAL THREAT</div><div style="font-size:0.8rem; color:white;">${data.weapons}</div>`;
                         
                         addLog(data, true);
+                        setTimeout(() => { screen.style.display = "none"; }, 4000);
                     } else {
                         // --- AREA SAFE ---
                         status.className = "status-badge status-safe";
