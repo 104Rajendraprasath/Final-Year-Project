@@ -43,7 +43,9 @@ try:
     object_detector = pipeline(
         task="zero-shot-object-detection", 
         model=OBJECT_MODEL_PATH, 
-        device=device
+        device=device,
+        use_fast=False,
+        local_files_only=True
     )
     print(f"[SUCCESS] Object Detection Engine Ready.")
 except Exception as e:
