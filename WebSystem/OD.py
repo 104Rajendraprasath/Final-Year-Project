@@ -12,6 +12,7 @@ from transformers import pipeline
 from PIL import Image
 from simple_salesforce import Salesforce
 from datetime import datetime
+from collections import deque, Counter
 
 app = Flask(__name__)
 
@@ -35,19 +36,22 @@ CAMERAS = {
 
 
 # --- LOAD OBJECT DETECTION MODEL ---
-device = 0 if torch.cuda.is_available() else -1
-print(f"[INFO] Using device: {'GPU' if device == 0 else 'CPU'}")
+from transformers import OwlViTProcessor, OwlViTForObjectDetection
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+print(f"[INFO] Using device: {device}")
 
 try:
-    print(f"[INFO] Loading local Object Model from: {OBJECT_MODEL_PATH}...")
-    object_detector = pipeline(
-        task="zero-shot-object-detection", 
-        model=OBJECT_MODEL_PATH, 
-        device=device,
-        use_fast=False,
-        local_files_only=True
-    )
-    print(f"[SUCCESS] Object Detection Engine Ready.")
+    print(f"[INFO] Loading local OWL-ViT model from: {OBJECT_MODEL_PATH}...")
+
+    processor = OwlViTProcessor.from_pretrained(OBJECT_MODEL_PATH, local_files_only=True)
+    model = OwlViTForObjectDetection.from_pretrained(OBJECT_MODEL_PATH, local_files_only=True)
+
+    model.to(device)
+    model.eval()
+
+    print("[SUCCESS] OWL-ViT Engine Ready.")
+
 except Exception as e:
     print(f"[CRITICAL ERROR] Setup failed: {e}")
 
@@ -99,54 +103,114 @@ def send_to_salesforce(camera_id, location, weapons_found,video_path):
     return False
 
 # --- OBJECT ANALYSIS ENGINE ---
+# -------- MAIN FUNCTION --------
 def analyze_video_objects(video_path):
-    vs = cv2.VideoCapture(video_path)
-    fps = vs.get(cv2.CAP_PROP_FPS) or 30
-    total_frames = int(vs.get(cv2.CAP_PROP_FRAME_COUNT))
-    
-    # Check every 1 second (Weapon sightings are often brief)
-    frame_interval = int(fps * 0.5) 
-    
-    detected_weapons = set()
-    
-    # Prompt Engineering for high accuracy in Indian Context
-    label_map = {
-        "a person holding a knife": "KNIFE",
-        "a person holding a handgun": "PISTOL",
-        "a person holding a rifle": "RIFLE",
-        "a machete": "MACHETE",
-        "a sharp axe": "AXE",
-        "a metal rod": "ROD",
-        "a wooden stick": "STICK"
-    }
-    threat_labels = list(label_map.keys())
+    cap = cv2.VideoCapture(video_path)
 
-    with torch.inference_mode(), torch.amp.autocast('cuda' if device == 0 else 'cpu'):
-        for fno in range(0, total_frames, frame_interval):
-            vs.set(cv2.CAP_PROP_POS_FRAMES, fno)
-            ret, frame = vs.read()
-            if not ret: break
+    FRAME_SKIP = 15
+    INPUT_SIZE = 384
 
-            # Resize to 640px for high accuracy on small objects
-            frame_resized = cv2.resize(frame, (640, 640))
-            img_rgb = cv2.cvtColor(frame_resized, cv2.COLOR_BGR2RGB)
-            pil_img = Image.fromarray(img_rgb)
+    # Temporal buffer
+    PRED_BUFFER_SIZE = 20
+    prediction_buffer = deque(maxlen=PRED_BUFFER_SIZE)
 
-            # --- OWL-ViT INFERENCE ---
-            obj_results = object_detector(
-                pil_img, 
-                candidate_labels=threat_labels, 
-                threshold=0.15 # Sensitivity threshold
-            )
-            
-            if obj_results:
-                # Winner takes all for the frame
-                best_hit = max(obj_results, key=lambda x: x['score'])
-                if best_hit['score'] > 0.18:
-                    detected_weapons.add(label_map[best_hit['label']])
+    # Labels
+    labels = [[
+        "a person holding a knife",
+        "a person holding a gun",
+        "a person attacking with a weapon",
+        "a person with no weapon",
+        "a person holding a machete",
+        "a person holding a stick",
+        "a person holding a metal rod",
+        "a person holding a long weapon",
+        "a person holding a sharp blade",
+        "a person holding a kitchen knife",
+        "a person holding a pistol"
+    ]]
 
-    vs.release()
-    return list(detected_weapons)
+    weapon_keywords = ["knife", "gun", "weapon", "machete", "pistol", "rifle", "rod", "stick"]
+
+    frame_count = 0
+
+    print("[INFO] OWL-ViT Detection Started...")
+
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        frame_count += 1
+
+        if frame_count % FRAME_SKIP != 0:
+            continue
+
+        # -------- PREPROCESS --------
+        resized = cv2.resize(frame, (INPUT_SIZE, INPUT_SIZE))
+        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+        image = Image.fromarray(rgb)
+
+        inputs = processor(text=labels, images=image, return_tensors="pt")
+        inputs = {k: v.to(device) for k, v in inputs.items()}
+
+        # -------- INFERENCE --------
+        with torch.no_grad():
+            outputs = model(**inputs)
+
+        target_sizes = torch.tensor([image.size[::-1]]).to(device)
+
+        results = processor.post_process_object_detection(
+            outputs=outputs,
+            target_sizes=target_sizes,
+            threshold=0.25
+        )[0]
+
+        h, w, _ = frame.shape
+
+        frame_predictions = []
+
+        # -------- PROCESS DETECTIONS --------
+        for score, label, box in zip(results["scores"], results["labels"], results["boxes"]):
+            score = score.item()
+            label_name = labels[0][label]
+
+            if score < 0.25:
+                continue
+
+            if "no weapon" in label_name.lower():
+                continue
+
+            # Only consider weapon-related labels
+            if not any(word in label_name.lower() for word in weapon_keywords):
+                continue
+
+            print(f"{label_name}: {score:.2f}")
+
+            frame_predictions.append(label_name)
+
+        # -------- TEMPORAL BUFFER --------
+        if frame_predictions:
+            prediction_buffer.extend(frame_predictions)
+
+        # -------- STABLE DECISION --------
+        if len(prediction_buffer) == PRED_BUFFER_SIZE:
+            counter = Counter(prediction_buffer)
+            most_common_label, freq = counter.most_common(1)[0]
+
+            confidence = freq / PRED_BUFFER_SIZE
+
+            print(f"[STABLE] {most_common_label} ({confidence:.2f})")
+
+            # 🚨 FINAL ALERT CONDITION
+            if confidence > 0.6:
+                cap.release()
+                print(f"[FINAL DETECTION] {most_common_label}")
+                return [most_common_label]
+
+    cap.release()
+
+    print("[INFO] No stable weapon detected.")
+    return []
 
 # --- ROUTES ---
 @app.route('/')
