@@ -1,8 +1,29 @@
-import { LightningElement, track } from 'lwc';
+
+import { LightningElement, api, track, wire } from 'lwc';
 import getLatestAlerts from '@salesforce/apex/SecurityDashboardController.getLatestAlerts';
+import assignAndAcknowledge from '@salesforce/apex/SecurityDashboardController.assignAndAcknowledge';
+import getPatrolUsers from '@salesforce/apex/SecurityDashboardController.getPatrolUsers';
+import { ShowToastEvent } from 'lightning/platformShowToastEvent';
+import { CurrentPageReference } from 'lightning/navigation';
 
 export default class SurveillanceDashboard extends LightningElement {
-   @track cameras = [
+
+    // 🔥 FLAGS
+    @track isPatrolApp = false;
+    @api appVariant;
+
+    // 🔥 MODAL
+    @track showModal = false;
+    @track patrolOptions = [];
+    selectedAlertId;
+    selectedPatrolId;
+    selectedCameraId;
+
+    // 🔥 ALERT TRACKING
+    alertTracker = {};
+
+    // 🔥 CAMERA DATA
+ @track cameras = [
     { 
         id: 'cam1', 
         location: 'Rockfort Temple Entrance', 
@@ -69,20 +90,49 @@ export default class SurveillanceDashboard extends LightningElement {
         statusClass: 'status-label status-safe'
     }
 ];
-
     timer;
 
-    connectedCallback() {
-        // Check for new alerts every 3 seconds
-        this.timer = setInterval(() => {
-            this.fetchAlerts();
-        }, 3000);
+    @wire(CurrentPageReference)
+    getPageRef(pageRef) {
+        let appName = null;
+
+        if (pageRef) {
+            // App metadata from the page reference
+            appName = pageRef.attributes?.appTarget || pageRef.attributes?.appName || pageRef.attributes?.appId;
+
+            // Sometimes the app context is exposed in state
+            if (!appName) {
+                appName = pageRef.state?.app || pageRef.state?.c__appName || pageRef.state?.c__appTarget || pageRef.state?.c__appId;
+            }
+        }
+
+        // Fallback to the browser URL and page title for cases where Lightning page apps do not expose appTarget
+        if (!appName && typeof window !== 'undefined') {
+            appName = window.location.href || window.location.pathname || document.title;
+        }
+
+        console.log('Current Page Reference:', pageRef);
+        console.log('Resolved App Name / URL:', appName);
+
+        this.isPatrolApp = !!(appName && appName.toString().toLowerCase().includes('patrol'));
+        console.log('isPatrolApp:', this.isPatrolApp);
     }
 
-    disconnectedCallback() {
-        clearInterval(this.timer);
+    get showAcknowledgeButton() {
+        if (this.appVariant) {
+            return this.appVariant.toString().toLowerCase().includes('patrol');
+        }
+        return this.isPatrolApp;
     }
 
+    get showAcknowledgeButton() {
+        if (this.appVariant) {
+            return this.appVariant.toString().toLowerCase().includes('patrol');
+        }
+        return this.isPatrolApp;
+    }
+
+    // 🚀 FETCH ALERTS
     fetchAlerts() {
         getLatestAlerts()
             .then(result => {
@@ -93,42 +143,151 @@ export default class SurveillanceDashboard extends LightningElement {
             });
     }
 
+    // 🧠 PROCESS ALERTS
     processAlerts(alerts) {
-    // 1. Reset all cameras to 'Online' state
-    const updatedCameras = this.cameras.map(cam => ({
-        ...cam,
-        statusText: 'Online',
-        cardClass: 'cam-card',
-        statusClass: 'status-label status-safe',
-        hasThreat: false,
-        videoUrl: null // Clear old video
-    }));
 
-    const seenCameras = new Set();
+        let updatedCameras = this.cameras.map(cam => ({
+            ...cam,
+            statusText: 'Online',
+            statusClass: 'status-label status-safe',
+            hasThreat: false,
+            showButtons: false,
+            alertId: null,
+            status: null
+        }));
 
-    // 2. Process alerts (Apex provides newest first)
-    alerts.forEach(alert => {
-        const camId = alert.Camera_ID__c;
-        
-        // Only process the NEWEST alert for each camera
-        if (!seenCameras.has(camId)) {
-            let camIndex = updatedCameras.findIndex(c => c.id === camId);
-            if (camIndex !== -1) {
-                updatedCameras[camIndex].statusText = '🚨 THREAT DETECTED';
-                updatedCameras[camIndex].cardClass = 'threat-card';
-                updatedCameras[camIndex].statusClass = 'status-label status-alert';
-                updatedCameras[camIndex].hasThreat = true;
-                updatedCameras[camIndex].message = alert.Message__c;
-                updatedCameras[camIndex].confidence = alert.Confidence__c;
-                updatedCameras[camIndex].weapon = alert.Weapon__c;
-                
-                // We will handle this URL in Phase 2
-                updatedCameras[camIndex].videoUrl = alert.Video_ID__c ? 
-                    `/sfc/servlet.shepherd/version/download/${alert.Video_ID__c}` : null;
+        const seenCameras = new Set();
+
+        alerts.forEach(alert => {
+            const camId = alert.Camera_ID__c;
+            const alertId = alert.Id;
+
+            // 🚨 NEW ALERT TOAST
+            if (!this.alertTracker[alertId]) {
+                this.alertTracker[alertId] = true;
+
+                this.dispatchEvent(
+                    new ShowToastEvent({
+                        title: '🚨 New Alert',
+                        message: `Camera ${camId} detected threat`,
+                        variant: 'error'
+                    })
+                );
             }
-            seenCameras.add(camId);
-        }
-    });
-    this.cameras = updatedCameras;
-}
+
+            if (!seenCameras.has(camId)) {
+                let camIndex = updatedCameras.findIndex(c => c.id === camId);
+
+                if (camIndex !== -1) {
+                    updatedCameras[camIndex].statusText = '🚨 THREAT DETECTED';
+                    updatedCameras[camIndex].statusClass = 'status-label status-alert';
+                    updatedCameras[camIndex].hasThreat = true;
+
+                    updatedCameras[camIndex].message = alert.Message__c;
+                    updatedCameras[camIndex].confidence = alert.Confidence__c;
+                    updatedCameras[camIndex].weapon = alert.Weapon__c;
+
+                    updatedCameras[camIndex].alertId = alertId;
+                    updatedCameras[camIndex].status = alert.Status__c;
+
+                    updatedCameras[camIndex].videoUrl = alert.Video_ID__c
+                ? `/sfc/servlet.shepherd/version/download/${alert.Video_ID__c}`
+                : null;
+
+                    // ✅ BUTTON CONTROL
+                    updatedCameras[camIndex].showButtons =
+                        
+                        alert.Status__c !== 'Acknowledged';
+                }
+
+                seenCameras.add(camId);
+            }
+        });
+
+        this.cameras = [...updatedCameras];
     }
+
+    // 🚀 LOAD PATROL USERS
+    loadPatrolUsers() {
+        getPatrolUsers()
+            .then(result => {
+                this.patrolOptions = result.map(user => ({
+                    label: user.Name,
+                    value: user.Id
+                }));
+            });
+    }
+
+    // 🎯 CLICK ACKNOWLEDGE
+    handleAcknowledge(event) {
+        this.selectedAlertId = event.target.dataset.id;
+        this.showModal = true;
+    }
+
+    // 🎯 SELECT PATROL
+    handlePatrolChange(event) {
+        this.selectedPatrolId = event.detail.value;
+    }
+
+    // 🚀 CONFIRM ASSIGNMENT
+    confirmAssignment() {
+        if (!this.selectedPatrolId) {
+            this.showToast('Error', 'Please select a patrol', 'error');
+            return;
+        }
+
+        assignAndAcknowledge({
+            alertId: this.selectedAlertId,
+            userId: this.selectedPatrolId
+        })
+        .then(() => {
+            this.showModal = false;
+
+            this.showToast('Success', 'Patrol Assigned & Acknowledged', 'success');
+
+            this.fetchAlerts();
+        })
+        .catch(error => {
+            console.error(error);
+        });
+    }
+
+    // ❌ CLOSE MODAL
+    closeModal() {
+        this.showModal = false;
+    }
+
+    // 🎯 CAMERA CARD CLICK
+    handleCameraCardClick(event) {
+        const camId = event.currentTarget.dataset.id;
+        if (camId) {
+            this.selectedCameraId = camId;
+        }
+    }
+
+    // 🔔 TOAST HELPER
+    showToast(title, message, variant) {
+        this.dispatchEvent(
+            new ShowToastEvent({
+                title,
+                message,
+                variant
+            })
+        );
+    }
+
+    connectedCallback() {
+        this.fetchAlerts();
+        this.loadPatrolUsers();
+        this.timer = setInterval(() => {
+            this.fetchAlerts();
+        }, 5000);
+    }
+
+    disconnectedCallback() {
+        if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+        }
+    }
+}

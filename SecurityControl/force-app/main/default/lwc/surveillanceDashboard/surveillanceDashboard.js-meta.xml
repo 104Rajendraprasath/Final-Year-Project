@@ -7,5 +7,10 @@
             lightning__AppPage
         </target>
     </targets>
+    <targetConfigs>
+        <targetConfig targets="lightning__AppPage">
+            <property name="appVariant" type="String" label="App Variant" />
+        </targetConfig>
+    </targetConfigs>
 
 </LightningComponentBundle>

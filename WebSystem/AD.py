@@ -78,6 +78,7 @@ def send_to_salesforce(camera_id, location, confidence, threat_type,video_path):
         with open(video_path, "rb") as f:
             encoded_video = base64.b64encode(f.read()).decode('utf-8')
 
+        # 🥇 STEP 1 — Create ContentVersion (File)
         content_version = sf.ContentVersion.create({
             'Title': f'Evidence_{camera_id}_{datetime.now().strftime("%H%M%S")}',
             'PathOnClient': 'evidence.mp4',
@@ -85,17 +86,34 @@ def send_to_salesforce(camera_id, location, confidence, threat_type,video_path):
             'IsMajorVersion': True
         })
 
-        camera_info = CAMERAS.get(camera_id, {"location": "Unknown"})
-        video_version_id = content_version['id']
-        sf.Security_Alert__c.create({
+        content_version_id = content_version['id']
+
+        # 🥈 STEP 2 — Get ContentDocumentId (IMPORTANT)
+        cv = sf.ContentVersion.get(content_version_id)
+        content_document_id = cv['ContentDocumentId']
+
+        # 🥉 STEP 3 — Create Alert Record
+        camera_info = CAMERAS.get(camera_id, {"location": "U    nknown", "lat": 0, "lng": 0})
+
+        alert = sf.Security_Alert__c.create({
             "Camera_ID__c": camera_id,
             "Location__c": location,
             "Confidence__c": float(confidence * 100),
-            "Status__c": "New",
+            "Status__c": "Pending",
             "Threat_Type__c": threat_type,
-            'Video_ID__c': video_version_id,
-            'Latitude__c': camera_info['lat'],
-            'Longitude__c': camera_info['lng'],
+            "Video_ID__c": content_version_id,   # ✅ IMPORTANT (068 ID)
+            "Latitude__c": camera_info['lat'],
+            "Longitude__c": camera_info['lng'],
+        })
+
+        alert_id = alert['id']
+
+        # 🔥 STEP 4 — LINK FILE TO ALERT (CRITICAL FIX)
+        sf.ContentDocumentLink.create({
+            'ContentDocumentId': content_document_id,
+            'LinkedEntityId': alert_id,
+            'ShareType': 'V',          # Viewer access
+            'Visibility': 'AllUsers'   # 🔥 MUST for Patrol user
         })
 
 

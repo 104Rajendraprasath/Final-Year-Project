@@ -2,25 +2,80 @@
     <lightning-card title="AI SURVEILLANCE CONTROL ROOM" icon-name="custom:custom102">
         <div class="slds-p-around_medium">
             <!-- 5 Camera Grid -->
+            <template if:true={selectedCameraId}>
+                <div class="slds-m-bottom_small slds-text-body_regular">
+                    <strong>Selected camera:</strong> {selectedCameraId}
+                </div>
+            </template>
            <div class="slds-grid slds-wrap slds-gutters">
            <template for:each={cameras} for:item="cam">
            <div key={cam.id} class="slds-col slds-size_1-of-1 slds-medium-size_1-of-3 slds-m-bottom_medium">
-            <div class={cam.cardClass}>
+            <div class={cam.cardClass} data-id={cam.id} role="button" tabindex="0" onclick={handleCameraCardClick}>
                 <!-- Card content here -->
                 <div class="slds-text-heading_small"><b>CAM {cam.id}</b></div>
                 <p>📍 {cam.location}</p>
                 <div class={cam.statusClass}>{cam.statusText}</div>
-                            
+                        
+
                             <template if:true={cam.hasThreat}>
-                            <div class="slds-m-top_small slds-text-color_error">
-                                <strong>Threat:</strong> {cam.message}<br/>
-                                <strong>Confidence:</strong> {cam.confidence}%
-                                <template if:true={cam.weapon}>
-                                    <div>
-                                        <Strong>Weapon:</Strong>{cam.weapon}<br/>
-                                    </div>
+                                <p>Status: {cam.status}</p>
+
+                                <!-- ✅ SHOW BUTTON ONLY FOR PATROL -->
+                                <template if:true={showAcknowledgeButton}>
+                                    <template if:true={cam.showButtons}>
+                                        <div class="slds-m-top_small">
+                                            <lightning-button 
+                                                label="Acknowledge" 
+                                                variant="brand" 
+                                                data-id={cam.alertId}
+                                                onclick={handleAcknowledge}>
+                                            </lightning-button>
+                                        </div>
+                                    </template>
                                 </template>
-                            </div>
+                                <template if:true={showModal}>
+                                <section role="dialog" class="slds-modal slds-fade-in-open">
+                                    <div class="slds-modal__container">
+
+                                        <header class="slds-modal__header">
+                                            <h2 class="slds-text-heading_medium">Assign Patrol</h2>
+                                        </header>
+
+                                        <div class="slds-modal__content slds-p-around_medium">
+                                            <lightning-combobox
+                                                label="Select Patrol"
+                                                options={patrolOptions}
+                                                value={selectedPatrolId}
+                                                onchange={handlePatrolChange}>
+                                            </lightning-combobox>
+                                        </div>
+
+                                        <footer class="slds-modal__footer">
+                                            <lightning-button label="Cancel" onclick={closeModal}></lightning-button>
+                                            <lightning-button 
+                                                label="Confirm" 
+                                                variant="brand"
+                                                onclick={confirmAssignment}>
+                                            </lightning-button>
+                                        </footer>
+
+                                    </div>
+                                </section>
+
+                                <div class="slds-backdrop slds-backdrop_open"></div>
+                            </template>
+
+                                <!-- 🚨 THREAT INFO -->
+                                <div class="slds-m-top_small slds-text-color_error">
+                                    <strong>Threat:</strong> {cam.message}<br/>
+                                    <strong>Confidence:</strong> {cam.confidence}%
+                                    <template if:true={cam.weapon}>
+                                        <div>
+                                            <strong>Weapon:</strong> {cam.weapon}<br/>
+                                        </div>
+                                    </template>
+                                </div>
+                        
     
                           <!-- NEW: Video Preview -->
                                 <template if:true={cam.videoUrl}>
@@ -42,5 +97,5 @@
                 </template>
             </div>
         </div>
-    </lightning-card>
+    </lightning-card>   
 </template>

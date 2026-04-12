@@ -10,4 +10,46 @@ public with sharing class SecurityDashboardController {
             ORDER BY CreatedDate DESC
         ];
     }
+
+
+    @AuraEnabled
+    public static void updateAlertStatus(Id alertId, String status) {
+        Security_Alert__c alert = [
+            SELECT Id, Status__c 
+            FROM Security_Alert__c 
+            WHERE Id = :alertId 
+            LIMIT 1
+        ];
+        
+        alert.Status__c = status;
+
+        if(status == 'Acknowledged'){
+            alert.Acknowledged_Time__c = System.now();
+        }
+
+        update alert;
+    }
+    @AuraEnabled(cacheable=true)
+    public static List<User> getPatrolUsers() {
+        return [
+            SELECT Id, Name 
+            FROM User 
+            WHERE Profile.Name = 'Standard Platform User' AND IsActive = true
+        ];
+    }
+    @AuraEnabled
+    public static void assignAndAcknowledge(Id alertId, Id userId) {
+        Security_Alert__c alert = [
+            SELECT Id, Status__c
+            FROM Security_Alert__c
+            WHERE Id = :alertId
+            LIMIT 1
+        ];
+
+        alert.Status__c = 'Acknowledged';
+        alert.Assigned_To__c = userId;
+        alert.Acknowledged_Time__c = System.now();
+
+        update alert;
+    }
 }
