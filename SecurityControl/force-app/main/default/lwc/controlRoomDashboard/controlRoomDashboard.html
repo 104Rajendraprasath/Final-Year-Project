@@ -1,0 +1,44 @@
+<template>
+    <lightning-card title="Control Room Dashboard" icon-name="standard:dashboard">
+        <div class="slds-p-around_medium">
+            <div class="slds-m-bottom_medium">
+                <p class="slds-text-body_regular">Open alerts refresh every 5 seconds. Watch for escalations and acknowledgement updates.</p>
+            </div>
+
+            <template if:true={alerts.length}>
+                <div class="slds-grid slds-wrap slds-gutters_small slds-m-bottom_medium">
+                    <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                        <p><strong>Open alerts:</strong> {alerts.length}</p>
+                    </div>
+                </div>
+                <template for:each={alerts} for:item="alert">
+                    <article key={alert.Id} class="alert-card slds-box slds-m-bottom_medium">
+                        <div class="slds-grid slds-grid_align-spread slds-m-bottom_small">
+                            <div>
+                                <h3 class="slds-text-heading_small">Camera {alert.Camera_ID__c}</h3>
+                                <p class="slds-text-body_small">{alert.Location__c}</p>
+                            </div>
+                            <div class={alert.statusClass}>{alert.Status__c}</div>
+                        </div>
+                        <div class="slds-grid slds-wrap slds-gutters_small">
+                            <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                                <p><strong>Assigned to:</strong> {alert.assignedName}</p>
+                                <p><strong>Threat:</strong> {alert.Threat_Type__c}</p>
+                                <p><strong>Confidence:</strong> {alert.Confidence__c}%</p>
+                                <p><strong>Created:</strong> {alert.createdDateDisplay}</p>
+                            </div>
+                            <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                                <template if:true={alert.videoUrl}>
+                                    <video class="preview-video" src={alert.videoUrl} controls muted></video>
+                                </template>
+                            </div>
+                        </div>
+                    </article>
+                </template>
+            </template>
+            <template if:false={alerts.length}>
+                <div class="slds-text-body_regular">No active open alerts at this time.</div>
+            </template>
+        </div>
+    </lightning-card>
+</template>

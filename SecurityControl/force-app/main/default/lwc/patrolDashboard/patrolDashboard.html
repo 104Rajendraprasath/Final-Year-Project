@@ -1,0 +1,43 @@
+<template>
+    <lightning-card title="Patrol Dashboard" icon-name="standard:service_appointment">
+        <div class="slds-p-around_medium">
+            <template if:true={hasAlerts}>
+                <div class="slds-m-bottom_medium">
+                    <p class="slds-text-body_regular">Assigned alerts are refreshed automatically every 5 seconds.</p>
+                </div>
+                <template for:each={alerts} for:item="alert">
+                    <article key={alert.Id} class="alert-card slds-box slds-m-bottom_medium">
+                        <div class="slds-grid slds-grid_align-spread slds-m-bottom_small">
+                            <div>
+                                <h3 class="slds-text-heading_small">Alert {alert.Camera_ID__c}</h3>
+                                <p class="slds-text-body_small">{alert.Location__c}</p>
+                            </div>
+                            <div class={alert.statusClass}>{alert.Status__c}</div>
+                        </div>
+                        <div class="slds-grid slds-wrap slds-gutters_small">
+                            <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                                <p><strong>Threat:</strong> {alert.Threat_Type__c}</p>
+                                <p><strong>Confidence:</strong> {alert.Confidence__c}%</p>
+                                <p><strong>Weapon:</strong> {alert.Weapon__c}</p>
+                                <p><strong>Created:</strong> {alert.createdDateDisplay}</p>
+                            </div>
+                            <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                                <template if:true={alert.videoUrl}>
+                                    <video class="preview-video" src={alert.videoUrl} controls muted></video>
+                                </template>
+                            </div>
+                        </div>
+                        <template if:true={alert.needsAck}>
+                            <div class="slds-m-top_small">
+                                <lightning-button label="Acknowledge" variant="brand" data-id={alert.Id} onclick={handleAcknowledge}></lightning-button>
+                            </div>
+                        </template>
+                    </article>
+                </template>
+            </template>
+            <template if:false={hasAlerts}>
+                <div class="slds-text-body_regular">No assigned alerts right now.</div>
+            </template>
+        </div>
+    </lightning-card>
+</template>

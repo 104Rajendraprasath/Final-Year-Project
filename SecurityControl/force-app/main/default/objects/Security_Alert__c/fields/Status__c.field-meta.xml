@@ -31,6 +31,16 @@
                 <default>false</default>
                 <label>False Alarm</label>
             </value>
+            <value>
+                <fullName>Acknowledged</fullName>
+                <default>false</default>
+                <label>Acknowledged</label>
+            </value>
+            <value>
+                <fullName>Escalated</fullName>
+                <default>false</default>
+                <label>Escalated</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>
