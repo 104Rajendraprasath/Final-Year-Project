@@ -125,6 +125,13 @@ export default class SurveillanceDashboard extends LightningElement {
         return this.isPatrolApp;
     }
 
+    get showAcknowledgeButton() {
+        if (this.appVariant) {
+            return this.appVariant.toString().toLowerCase().includes('patrol');
+        }
+        return this.isPatrolApp;
+    }
+
     // 🚀 FETCH ALERTS
     fetchAlerts() {
         getLatestAlerts()
@@ -154,41 +161,18 @@ export default class SurveillanceDashboard extends LightningElement {
         alerts.forEach(alert => {
             const camId = alert.Camera_ID__c;
             const alertId = alert.Id;
-            const currentStatus = alert.Status__c;
-            const previousStatus = this.alertTracker[alertId];
-            const statusChanged = previousStatus && previousStatus !== currentStatus;
 
-            if (!previousStatus) {
-                this.alertTracker[alertId] = currentStatus;
+            // 🚨 NEW ALERT TOAST
+            if (!this.alertTracker[alertId]) {
+                this.alertTracker[alertId] = true;
 
-                if (currentStatus === 'Escalated') {
-                    this.dispatchEvent(
-                        new ShowToastEvent({
-                            title: '🚨 Alert Escalated',
-                            message: `Camera ${camId} was escalated after no acknowledgement.`,
-                            variant: 'error'
-                        })
-                    );
-                } else if (currentStatus !== 'Acknowledged') {
-                    this.dispatchEvent(
-                        new ShowToastEvent({
-                            title: '🚨 New Alert',
-                            message: `Camera ${camId} detected threat`,
-                            variant: 'warning'
-                        })
-                    );
-                }
-            } else if (statusChanged) {
-                this.alertTracker[alertId] = currentStatus;
-                if (currentStatus === 'Escalated') {
-                    this.dispatchEvent(
-                        new ShowToastEvent({
-                            title: '🚨 Alert Escalated',
-                            message: `Camera ${camId} was re-assigned and escalated.`,
-                            variant: 'error'
-                        })
-                    );
-                }
+                this.dispatchEvent(
+                    new ShowToastEvent({
+                        title: '🚨 New Alert',
+                        message: `Camera ${camId} detected threat`,
+                        variant: 'error'
+                    })
+                );
             }
 
             if (!seenCameras.has(camId)) {
@@ -199,15 +183,12 @@ export default class SurveillanceDashboard extends LightningElement {
                     updatedCameras[camIndex].statusClass = 'status-label status-alert';
                     updatedCameras[camIndex].hasThreat = true;
 
-                    if (alert.Status__c === 'Escalated') {
-                        updatedCameras[camIndex].statusText = '🚨 ESCALATED';
-                        updatedCameras[camIndex].statusClass = 'status-label status-escalated';
-                        updatedCameras[camIndex].severity = 'high';
-                    }
+                    updatedCameras[camIndex].message = alert.Message__c;
+                    updatedCameras[camIndex].confidence = alert.Confidence__c;
+                    updatedCameras[camIndex].weapon = alert.Weapon__c;
 
                     updatedCameras[camIndex].alertId = alertId;
                     updatedCameras[camIndex].status = alert.Status__c;
-                    updatedCameras[camIndex].createdDate = alert.CreatedDate ? new Date(alert.CreatedDate).toLocaleString() : null;
 
                     updatedCameras[camIndex].videoUrl = alert.Video_ID__c
                 ? `/sfc/servlet.shepherd/version/download/${alert.Video_ID__c}`
