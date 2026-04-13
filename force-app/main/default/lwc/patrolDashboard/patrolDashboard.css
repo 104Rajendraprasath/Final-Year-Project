@@ -1,0 +1,31 @@
+.alert-card {
+    border-radius: 0.5rem;
+}
+.preview-video {
+    width: 100%;
+    border-radius: 0.4rem;
+    border: 1px solid #d8dde6;
+}
+.status-pending,
+.status-investigating,
+.status-escalated,
+.status-acknowledged {
+    display: inline-block;
+    padding: 0.35rem 0.75rem;
+    border-radius: 0.75rem;
+    color: #ffffff;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+.status-pending {
+    background: #54698d;
+}
+.status-investigating {
+    background: #0b74de;
+}
+.status-escalated {
+    background: #c23934;
+}
+.status-acknowledged {
+    background: #2e7d32;
+}
