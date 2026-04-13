@@ -2,6 +2,7 @@ import { LightningElement, api, track, wire } from 'lwc';
 import getLatestAlerts from '@salesforce/apex/SecurityDashboardController.getLatestAlerts';
 import assignAndAcknowledge from '@salesforce/apex/SecurityDashboardController.assignAndAcknowledge';
 import getPatrolUsers from '@salesforce/apex/SecurityDashboardController.getPatrolUsers';
+import updateAlertStatus from '@salesforce/apex/SecurityDashboardController.updateAlertStatus';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { CurrentPageReference } from 'lightning/navigation';
 
@@ -244,7 +245,18 @@ export default class SurveillanceDashboard extends LightningElement {
     // 🎯 CLICK ACKNOWLEDGE
     handleAcknowledge(event) {
         this.selectedAlertId = event.target.dataset.id;
-        this.showModal = true;
+        updateAlertStatus({
+            alertId: this.selectedAlertId,
+            status: 'Acknowledged'
+        })
+        .then(() => {
+            this.showToast('Success', 'Alert acknowledged.', 'success');
+            this.fetchAlerts();
+        })
+        .catch(error => {
+            console.error(error);
+            this.showToast('Error', 'Unable to acknowledge alert.', 'error');
+        });
     }
 
     // 🎯 CLICK ASSIGN
