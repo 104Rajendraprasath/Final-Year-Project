@@ -12,6 +12,7 @@
     <types>
         <members>AlertEscalationJob</members>
         <members>SecurityDashboardController</members>
+        <members>PatrolLocationService</members>
         <name>ApexClass</name>
     </types>
     <types>

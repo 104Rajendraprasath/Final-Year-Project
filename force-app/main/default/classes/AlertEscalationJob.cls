@@ -32,10 +32,11 @@ public class AlertEscalationJob implements Schedulable {
 
         Datetime escalationCutoff = Datetime.now().addSeconds(-10);
         List<Security_Alert__c> alerts = [
-            SELECT Id, Status__c, CreatedDate, Assigned_To__c
+            SELECT Id, Status__c, CreatedDate, Assigned_To__c, Assigned_Time__c
             FROM Security_Alert__c
             WHERE Status__c NOT IN ('Acknowledged', 'Resolved', 'False Alarm', 'Escalated')
-                AND CreatedDate <= :escalationCutoff
+                AND Assigned_To__c != null
+                AND Assigned_Time__c <= :escalationCutoff
         ];
 
         List<Security_Alert__c> escalatedAlerts = new List<Security_Alert__c>();
@@ -63,6 +64,7 @@ public class AlertEscalationJob implements Schedulable {
             }
 
             alert.Assigned_To__c = nextAssignee;
+            alert.Assigned_Time__c = System.now();
             workload.put(nextAssignee, workload.get(nextAssignee) + 1);
             escalatedAlerts.add(alert);
         }

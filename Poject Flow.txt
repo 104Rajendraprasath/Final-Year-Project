@@ -1,0 +1,289 @@
+# 🔐 Security Control System - Complete Logic Review
+
+## 1️⃣ **System Overview**
+
+Your project is a real-time **AI Surveillance & Patrol Management System** with two user roles and intelligent alert distribution:
+
+| Role | App | Permissions | Primary Actions |
+|------|-----|-------------|-----------------|
+| **Admin (System Administrator)** | AI Surveillance System | Full control | View alerts, assign patrols, manage escalations |
+| **Patrol Officer (Standard Platform User)** | Patrol App | Limited edit | Acknowledge assigned alerts, update location |
+
+---
+
+## 2️⃣ **Alert Lifecycle (The Core Flow)**
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ 1. ALERT CREATION (External AI System triggers)                 │
+├─────────────────────────────────────────────────────────────────┤
+│ • Security_Alert__c record created with:                        │
+│   - Status: "Pending"                                           │
+│   - Camera_ID__c, Location, Confidence, Threat_Type            │
+│   - Assigned_To__c: NULL (no user assigned yet)                │
+│   - Video_ID__c: Link to threat video                          │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│ 2. FLOW TRIGGER: Alert_System_Flow (Create)                    │
+├─────────────────────────────────────────────────────────────────┤
+│ • Runs on record CREATE                                         │
+│ • Gets "Violence_Alert" notification type                       │
+│ • Sends notification to record OWNER (Admin)                    │
+│ • Also sends EMAIL to hardcoded address                         │
+│ • Toast shows: "🚨 New Alert" (pester mode)                    │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│ 3. SURVEILLANCE DASHBOARD (Admin only)                          │
+├─────────────────────────────────────────────────────────────────┤
+│ • Shows all cameras with alert status (5 hardcoded locations)  │
+│ • For each threat, displays:                                    │
+│   - Camera location & video preview                             │
+│   - Alert confidence & threat type                              │
+│   - "Assign Patrol" button (for Pending alerts)                │
+│                                                                 │
+│ ACTION: Admin clicks "Assign Patrol" → Modal opens             │
+│         → Selects Patrol1/Patrol2/Patrol3                      │
+│         → confirmAssignment() calls assignAlertToPatrol()      │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│ 4. ASSIGNMENT (Manual by Admin)                                │
+├─────────────────────────────────────────────────────────────────┤
+│ • assignAlertToPatrol() only updates Assigned_To__c            │
+│ • Status remains "Pending" (NOT auto-acknowledged)              │
+│ • Sets Assigned_Time__c = System.now()                         │
+│ • Toast: "Patrol assigned." (dismissable)                       │
+│                                                                 │
+│ FLOW TRIGGER: Alert_Assignment_Notification_Flow (Update)      │
+│ • Watches for "Assigned_To__c" field changes                   │
+│ • Sends notification to the ASSIGNED USER                       │
+│ • Toast: "Security Alert Assigned to You"                      │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│ 5. PATROL DASHBOARD (Assigned User)                            │
+├─────────────────────────────────────────────────────────────────┤
+│ • Shows alerts assigned to CURRENT USER ONLY                    │
+│ • For each alert, displays:                                     │
+│   - Location, threat details, video                             │
+│   - "Acknowledge" button (if status not "Acknowledged")        │
+│                                                                 │
+│ ACTION: Patrol clicks "Acknowledge" → handleAcknowledge()      │
+│         • Captures device GPS coordinates                       │
+│         • Calls updatePatrolLocation() → stores lat/lng        │
+│         • Calls assignAndAcknowledge()                          │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│ 6. ACKNOWLEDGEMENT (Patrol Officer confirms receipt)           │
+├─────────────────────────────────────────────────────────────────┤
+│ • updateAlertStatus() sets Status to "Acknowledged"            │
+│ • Sets Acknowledged_Time__c = System.now()                     │
+│ • Patrol Location updated in User.Latitude/Longitude           │
+│ • Toast: "Alert acknowledged." (dismissable)                    │
+│                                                                 │
+│ RESULT: Alert marked as "seen", no more duplicate notifications │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 3️⃣ **Escalation Logic (Scheduled Job)**
+
+If patrol officer **DOESN'T acknowledge within 10 seconds**:
+
+```
+AlertEscalationJob (Scheduled every minute)
+  ↓
+Find alerts where:
+  • Status NOT IN ('Acknowledged', 'Resolved', 'False Alarm', 'Escalated')
+  • Assigned_To__c != null (must be assigned)
+  • Assigned_Time__c <= now() - 10 seconds (timeout threshold)
+  ↓
+For each unacknowledged alert:
+  1. Calculate workload of each patrol (# of active assignments)
+  2. Find LEAST BUSY patrol (skip current assignee)
+  3. Reassign to that patrol
+  4. Set Status = "Escalated"
+  5. Update Assigned_Time__c = System.now()
+  ↓
+Result: Alert re-assigned automatically + flow triggers
+         → New patrol gets notification
+         → Load balanced across team
+```
+
+---
+
+## 4️⃣ **Dynamic Auto-Assignment + Location Tracking**
+
+**NEW FEATURE: SurveillanceCameras Component**
+
+```
+SurveillanceCameras (Admin-only map view)
+  ↓
+Every 5 seconds:
+  ├─ Load all cameras (📷 fixed locations)
+  ├─ Load all patrol users (👮 current GPS)
+  └─ Refresh map markers with both
+  ↓
+When NEW alert detected:
+  ├─ Check if Assigned_To__c is NULL
+  ├─ Call assignAlertToNearestPatrol()
+  │   └─ Calculate distance using Haversine formula
+  │   └─ Find patrol with SHORTEST distance
+  │   └─ Auto-assign (no manual selection needed)
+  ├─ Toast: "Auto-assigned to [Patrol Name]"
+  └─ Map updates to show patrol marker
+  ↓
+When patrol acknowledges:
+  ├─ GPS captured from browser geolocation API
+  ├─ User.Latitude/Longitude updated
+  ├─ Next map refresh shows new position
+  └─ Admin sees patrol moving toward alert location
+```
+
+---
+
+## 5️⃣ **Toast Notification Modes**
+
+Different toast behaviors based on urgency:
+
+| Status | Mode | Duration | Behavior |
+|--------|------|----------|----------|
+| **New Alert** | `pester` | ~10 sec | Persists, requires dismissal |
+| **Acknowledged** | `dismissable` | ~5 sec | Can close manually |
+| **Escalated** | `sticky` | Until closed | Stays on screen until dismissed |
+| **Assignment** | `dismissable` | ~5 sec | Auto-clears |
+
+---
+
+## 6️⃣ **Permission System**
+
+**Patrol_App_Admin Permission Set** grants:
+
+```
+✅ Read Security_Alert__c (all fields)
+✅ Edit Status__c, Escalated__c
+❌ Cannot edit Assigned_To__c, Acknowledged_Time__c (read-only)
+✅ Execute Alert_System_Flow
+✅ Execute Alert_Assignment_Notification_Flow
+✅ Can view both "Patrol_App" and "AI_Surveillance_System"
+```
+
+**Standard Platform User** (via default profile):
+```
+✅ Read Security_Alert__c (assigned alerts only)
+❌ Cannot create/edit alerts
+✅ Run PatrolDashboard LWC
+❌ Cannot access surveillance dashboards
+```
+
+---
+
+## 7️⃣ **Component Architecture**
+
+### **Admin Components:**
+- **surveillanceDashboard.js** → Shows all threats, manual assignment modal
+- **controlRoomDashboard.js** → Real-time alert feed with status changes
+- **surveillanceCameras.js** → Map view with cameras + patrols, auto-assignment
+
+### **Patrol Components:**
+- **patrolDashboard.js** → Assigned alerts only, acknowledge button with GPS
+
+### **Shared Data Model:**
+- **Security_Alert__c** → Central record tracking all threat information
+  - Status__c: Pending → Acknowledged/Escalated → Resolved
+  - Assigned_To__c: Links to assigned user
+  - Assigned_Time__c, Acknowledged_Time__c: Audit trail
+  - Latitude__c, Longitude__c: Threat location
+  - Video_ID__c: Threat video link
+
+---
+
+## 8️⃣ **Key Decision Points**
+
+| Scenario | Decision | Logic |
+|----------|----------|-------|
+| Alert created, no patrol assigned | → Auto-assign to nearest | By GPS distance (SurveillanceCameras) |
+| Alert assigned, NOT acknowledged in 10 sec | → Escalate to next patrol | Load-balanced reassignment |
+| Alert acknowledged | → No more toasts | Prevents notification spam |
+| Patrol clicks acknowledge | → Auto-capture GPS | Browser geolocation API |
+| Multiple patrols nearby | → Assign least busy | Based on active assignment count |
+
+---
+
+## 9️⃣ **Data Flow Summary**
+
+```
+                    External AI System
+                           ↓
+                    Creates Security_Alert__c
+                           ↓
+        ┌──────────────────┼──────────────────┐
+        ↓                  ↓                  ↓
+    Flow Trigger    SurveillanceCameras    Control Room
+    (notify admin)   (auto-assign)         (watch feed)
+        ↓                  ↓                  ↓
+    Admin gets        Alert → Nearest     Admin sees
+    notification      Patrol (GPS)        real-time alerts
+        ↓                                      ↓
+    Admin opens                         Admin can also
+    surveillance                        manually assign
+    dashboard
+        ↓
+   Clicks "Assign Patrol"
+        ↓
+   Modal selects user
+        ↓
+   assignAlertToPatrol()
+   (sets Assigned_To__c)
+        ↓
+   Flow triggers
+   (notify patrol)
+        ↓
+   Patrol sees "Assigned Alert"
+   notification
+        ↓
+   Opens Patrol Dashboard
+        ↓
+   Clicks "Acknowledge"
+   (captures GPS)
+        ↓
+   assignAndAcknowledge()
+   (updates status)
+        ↓
+   Alert marked "Acknowledged"
+   (no more notifications)
+        ↓
+   Admin sees updated
+   map with patrol location
+```
+
+---
+
+## 🔟 **Error Handling & Edge Cases**
+
+| Situation | Handling |
+|-----------|----------|
+| Patrol GPS unavailable | Still acknowledges (graceful fallback) |
+| No patrols available | Alert stays pending (admin must assign manually) |
+| Alert assigned to null user | Not escalated (requires at least 1 assignment) |
+| Multiple admins assigning same alert | Last write wins |
+| Network delay on acknowledgement | Shows confirmation toast regardless |
+
+---
+
+## 1️⃣1️⃣ **Key Improvements Made**
+
+1. ✅ **Separated acknowledge from assign** → Patrol acknowledges independently
+2. ✅ **Auto-escalation** → Lazy patrols get reassigned after 10 sec
+3. ✅ **Location tracking** → GPS captured on acknowledgement
+4. ✅ **Intelligent routing** → Nearest patrol gets assigned first
+5. ✅ **Notification routing** → Correct users notified at right times
+6. ✅ **Audit trail** → All timestamps tracked (Created, Assigned, Acknowledged)
+7. ✅ **Load balancing** → Escalation spreads work fairly
+8. ✅ **Smart toasts** → Different modes prevent notification fatigue
+
+This system provides **real-time threat management with automatic load balancing and accountability tracking**. 🎯

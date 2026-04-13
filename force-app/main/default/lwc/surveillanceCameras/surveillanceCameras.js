@@ -1,10 +1,15 @@
 import { LightningElement, track } from 'lwc';
 import getLatestAlerts from '@salesforce/apex/SecurityDashboardController.getLatestAlerts';
+import getPatrolUsersWithLocation from '@salesforce/apex/PatrolLocationService.getPatrolUsersWithLocation';
+import assignAlertToNearestPatrol from '@salesforce/apex/PatrolLocationService.assignAlertToNearestPatrol';
+import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 
 export default class SurveillanceCameras extends LightningElement {
    @track mapCenter;
     @track mapMarkers = [];
-    @track selectedMarkerValue; // New variable to track selection
+    @track selectedMarkerValue;
+    @track patrolUsers = [];
+    @track alertTracker = {};
     
    @track cameras = [
     { 
@@ -76,24 +81,49 @@ export default class SurveillanceCameras extends LightningElement {
 
     connectedCallback() {
         this.initMarkers();
-        setInterval(() => { this.fetchAlerts(); }, 3000);
+        this.loadPatrols();
+        setInterval(() => { 
+            this.fetchAlerts(); 
+            this.loadPatrols();
+        }, 5000);
     }
 
-    initMarkers() {
-        this.mapMarkers = this.cameras.map(cam => ({
-            location: { Latitude: cam.lat, Longitude: cam.lng },
-            title: cam.location,
-            description: `Status: ${cam.statusText}`,
-            value: cam.id // This 'value' must match cam.id
-        }));
+    loadPatrols() {
+        getPatrolUsersWithLocation()
+            .then(result => {
+                this.patrolUsers = result;
+                this.updateAllMarkers();
+            })
+            .catch(error => {
+                console.error('Error loading patrol locations:', error);
+            });
+    }
+
+    updateAllMarkers() {
+        let allMarkers = [];
         
-        // Initialize default center
-        if (this.mapMarkers.length > 0 && !this.mapCenter) {
-            this.selectedMarkerValue = this.mapMarkers[0].value;
-            this.mapCenter = {
-                location: { Latitude: this.cameras[0].lat, Longitude: this.cameras[0].lng }
-            };
-        }
+        // Add camera markers
+        allMarkers = allMarkers.concat(this.cameras.map(cam => ({
+            location: { Latitude: cam.lat, Longitude: cam.lng },
+            title: `📷 ${cam.location}`,
+            description: `Camera - ${cam.statusText}`,
+            value: cam.id,
+            icon: 'utility:location'
+        })));
+        
+        // Add patrol markers
+        allMarkers = allMarkers.concat(this.patrolUsers.map((patrol, index) => ({
+            location: { 
+                Latitude: patrol.latitude || 10.8252, 
+                Longitude: patrol.longitude || 78.6905 
+            },
+            title: `👮 ${patrol.name}`,
+            description: `Patrol - Active`,
+            value: `patrol_${patrol.id}`,
+            icon: 'utility:people'
+        })));
+        
+        this.mapMarkers = allMarkers;
     }
 
     handleLocationClick(event) {
@@ -121,8 +151,54 @@ export default class SurveillanceCameras extends LightningElement {
     }
 
     processAlerts(alerts) {
-        // ... (Keep your processAlerts logic from before)
-        // Whenever this function finishes, call this.initMarkers() to update map descriptions
-        // this.initMarkers();
+        alerts.forEach(alert => {
+            const previousStatus = this.alertTracker[alert.Id];
+            
+            if (!previousStatus) {
+                // NEW ALERT - Auto-assign to nearest patrol if not already assigned
+                this.alertTracker[alert.Id] = alert.Status__c;
+                
+                if (!alert.Assigned_To__c && alert.Status__c === 'Pending') {
+                    assignAlertToNearestPatrol({ alertId: alert.Id })
+                        .then(patrolId => {
+                            this.showToast(
+                                'Alert Auto-Assigned',
+                                `Alert automatically assigned to nearest patrol.`,
+                                'success',
+                                'pester'
+                            );
+                            this.updateAllMarkers();
+                        })
+                        .catch(error => {
+                            console.error('Error auto-assigning alert:', error);
+                        });
+                }
+            }
+        });
+    }
+
+    showToast(title, message, variant, mode = 'dismissable') {
+        this.dispatchEvent(
+            new ShowToastEvent({
+                title,
+                message,
+                variant,
+                mode
+            })
+        );
+    }
+
+    initMarkers() {
+        if (this.mapMarkers.length === 0) {
+            this.updateAllMarkers();
+        }
+        
+        // Initialize default center
+        if (this.cameras.length > 0 && !this.mapCenter) {
+            this.selectedMarkerValue = this.cameras[0].id;
+            this.mapCenter = {
+                location: { Latitude: this.cameras[0].lat, Longitude: this.cameras[0].lng }
+            };
+        }
     }
 }

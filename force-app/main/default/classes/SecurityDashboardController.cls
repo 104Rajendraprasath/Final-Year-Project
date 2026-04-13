@@ -47,6 +47,7 @@ public with sharing class SecurityDashboardController {
         alert.Status__c = 'Acknowledged';
         alert.Assigned_To__c = userId;
         alert.Acknowledged_Time__c = System.now();
+        alert.Assigned_Time__c = System.now();
 
         update alert;
     }
@@ -87,6 +88,7 @@ public with sharing class SecurityDashboardController {
         ];
 
         alert.Assigned_To__c = leastBusy;
+        alert.Assigned_Time__c = System.now();
         update alert;
 
         return leastBusy;
@@ -102,6 +104,7 @@ public with sharing class SecurityDashboardController {
         ];
 
         alert.Assigned_To__c = userId;
+        alert.Assigned_Time__c = System.now();
         update alert;
     }
 
