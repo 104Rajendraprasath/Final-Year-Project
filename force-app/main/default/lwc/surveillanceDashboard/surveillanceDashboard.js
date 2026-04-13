@@ -1,6 +1,7 @@
 import { LightningElement, api, track, wire } from 'lwc';
 import getLatestAlerts from '@salesforce/apex/SecurityDashboardController.getLatestAlerts';
 import assignAndAcknowledge from '@salesforce/apex/SecurityDashboardController.assignAndAcknowledge';
+import assignAlertToPatrol from '@salesforce/apex/SecurityDashboardController.assignAlertToPatrol';
 import getPatrolUsers from '@salesforce/apex/SecurityDashboardController.getPatrolUsers';
 import updateAlertStatus from '@salesforce/apex/SecurityDashboardController.updateAlertStatus';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
@@ -175,14 +176,14 @@ export default class SurveillanceDashboard extends LightningElement {
                         '🚨 Alert Escalated',
                         `Camera ${camId} was escalated after no acknowledgement.`,
                         'error',
-                        alertId
+                        'sticky'
                     );
                 } else if (currentStatus !== 'Acknowledged') {
                     this.showToast(
                         '🚨 New Alert',
                         `Camera ${camId} detected threat`,
                         'warning',
-                        alertId
+                        'pester'
                     );
                 }
             } else if (statusChanged) {
@@ -277,18 +278,18 @@ export default class SurveillanceDashboard extends LightningElement {
             return;
         }
 
-        assignAndAcknowledge({
+        assignAlertToPatrol({
             alertId: this.selectedAlertId,
             userId: this.selectedPatrolId
         })
         .then(() => {
             this.showModal = false;
-            this.showToast('Success', 'Patrol Assigned & Acknowledged', 'success');
+            this.showToast('Success', 'Patrol assigned. Alert remains Pending until acknowledgement.', 'success', 'pester');
             this.fetchAlerts();
         })
         .catch(error => {
             console.error(error);
-            this.showToast('Error', 'Unable to assign and acknowledge.', 'error');
+            this.showToast('Error', 'Unable to assign patrol to alert.', 'error', 'sticky');
         });
     }
 
@@ -306,12 +307,13 @@ export default class SurveillanceDashboard extends LightningElement {
     }
 
     // 🔔 TOAST HELPER
-    showToast(title, message, variant, alertId) {
+    showToast(title, message, variant, mode = 'dismissable') {
         this.dispatchEvent(
             new ShowToastEvent({
                 title,
                 message,
-                variant
+                variant,
+                mode
             })
         );
 

@@ -44,7 +44,7 @@ export default class PatrolDashboard extends LightningElement {
         const alertId = event.target.dataset.id;
         assignAndAcknowledge({ alertId, userId: currentUserId })
             .then(() => {
-                this.showToast('Acknowledged', 'The alert has been acknowledged and assigned to you.', 'success');
+                this.showToast('Acknowledged', 'The alert has been acknowledged and assigned to you.', 'success', 'pester');
                 this.refreshAlerts();
             })
             .catch(error => {
@@ -70,7 +70,7 @@ export default class PatrolDashboard extends LightningElement {
         }
     }
 
-    showToast(title, message, variant) {
-        this.dispatchEvent(new ShowToastEvent({ title, message, variant }));
+    showToast(title, message, variant, mode = 'dismissable') {
+        this.dispatchEvent(new ShowToastEvent({ title, message, variant, mode }));
     }
 }

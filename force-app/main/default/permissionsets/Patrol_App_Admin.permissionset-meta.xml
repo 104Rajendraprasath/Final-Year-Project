@@ -96,6 +96,10 @@
         <enabled>true</enabled>
         <flow>Alert_System_Flow</flow>
     </flowAccesses>
+    <flowAccesses>
+        <enabled>true</enabled>
+        <flow>Alert_Assignment_Notification_Flow</flow>
+    </flowAccesses>
     <hasActivationRequired>false</hasActivationRequired>
     <label>Patrol App Administrator</label>
     <objectPermissions>

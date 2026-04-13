@@ -16,6 +16,7 @@
     </types>
     <types>
         <members>Alert_System_Flow</members>
+        <members>Alert_Assignment_Notification_Flow</members>
         <name>Flow</name>
     </types>
     <types>

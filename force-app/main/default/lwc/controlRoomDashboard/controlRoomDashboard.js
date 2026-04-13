@@ -64,7 +64,8 @@ export default class ControlRoomDashboard extends LightningElement {
         this.showToast(
             `New alert on camera ${alert.Camera_ID__c}`,
             `Status: ${alert.Status__c} | Assigned to ${alert.assignedName}`,
-            'warning'
+            'warning',
+            'pester'
         );
     }
 
@@ -73,13 +74,15 @@ export default class ControlRoomDashboard extends LightningElement {
             this.showToast(
                 'Alert acknowledged',
                 `Alert ${alert.Camera_ID__c} was acknowledged by ${alert.assignedName}.`,
-                'success'
+                'success',
+                'dismissable'
             );
         } else if (alert.Status__c === 'Escalated') {
             this.showToast(
                 'Alert escalated',
                 `Alert ${alert.Camera_ID__c} was escalated and reassigned to ${alert.assignedName}.`,
-                'error'
+                'error',
+                'sticky'
             );
         } else {
             this.showToast(
@@ -90,11 +93,12 @@ export default class ControlRoomDashboard extends LightningElement {
         }
     }
 
-    showToast(title, message, variant) {
+    showToast(title, message, variant, mode = 'dismissable') {
         this.dispatchEvent(new ShowToastEvent({
             title,
             message,
-            variant
+            variant,
+            mode
         }));
     }
 
