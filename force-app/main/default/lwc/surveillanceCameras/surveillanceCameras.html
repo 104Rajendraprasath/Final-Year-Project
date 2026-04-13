@@ -47,6 +47,33 @@
                         </template>
                     </div>
                 </lightning-card>
+
+                <lightning-card title="Active Patrols" icon-name="standard:user">
+                    <div class="slds-p-horizontal_small scrollable-list">
+                        <template for:each={patrols} for:item="patrol">
+                            <div key={patrol.id} 
+                                 class="location-item state-active" 
+                                 onclick={handlePatrolClick} 
+                                 data-id={patrol.id}>
+                                
+                                <div class="slds-grid slds-grid_vertical-align-center">
+                                    <div class="slds-m-right_small">
+                                        <lightning-icon 
+                                            icon-name="standard:user" 
+                                            size="small" 
+                                            variant="default">
+                                        </lightning-icon>
+                                    </div>
+                                    <div>
+                                        <div class="slds-text-title_bold">{patrol.name}</div>
+                                        <div class="slds-text-body_small">{patrol.status}</div>
+                                    </div>
+                                </div>
+
+                            </div>
+                        </template>
+                    </div>
+                </lightning-card>
             </div>
 
         </div>

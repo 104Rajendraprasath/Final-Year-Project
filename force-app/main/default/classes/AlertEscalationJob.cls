@@ -30,20 +30,43 @@ public class AlertEscalationJob implements Schedulable {
             }
         }
 
-        Datetime escalationCutoff = Datetime.now().addSeconds(-10);
-        List<Security_Alert__c> alerts = [
-            SELECT Id, Status__c, CreatedDate, Assigned_To__c, Assigned_Time__c
+        Datetime escalationCutoff = Datetime.now().addSeconds(-60);
+
+        // 1) Auto-assign pending alerts with no assigned patrol.
+        List<Security_Alert__c> unassignedAlerts = [
+            SELECT Id, Latitude__c, Longitude__c
             FROM Security_Alert__c
-            WHERE Status__c NOT IN ('Acknowledged', 'Resolved', 'False Alarm', 'Escalated')
+            WHERE Status__c = 'Pending'
+                AND Assigned_To__c = null
+                AND CreatedDate <= :escalationCutoff
+                AND Latitude__c != null
+                AND Longitude__c != null
+        ];
+
+        // 2) Escalate pending alerts that were assigned but not acknowledged in time.
+        List<Security_Alert__c> assignedAlerts = [
+            SELECT Id, Assigned_To__c, Assigned_Time__c, Status__c
+            FROM Security_Alert__c
+            WHERE Status__c = 'Pending'
                 AND Assigned_To__c != null
                 AND Assigned_Time__c <= :escalationCutoff
         ];
 
-        List<Security_Alert__c> escalatedAlerts = new List<Security_Alert__c>();
+        List<Security_Alert__c> changedAlerts = new List<Security_Alert__c>();
 
-        for (Security_Alert__c alert : alerts) {
+        for (Security_Alert__c alert : unassignedAlerts) {
+            Id nearestPatrol = PatrolLocationService.findNearestPatrolForLocation(alert.Latitude__c, alert.Longitude__c);
+            if (nearestPatrol != null) {
+                alert.Assigned_To__c = nearestPatrol;
+                alert.Assigned_Time__c = System.now();
+                changedAlerts.add(alert);
+                incrementWorkload(workload, nearestPatrol);
+            }
+        }
+
+        for (Security_Alert__c alert : assignedAlerts) {
             alert.Status__c = 'Escalated';
-
+            
             Id currentAssignee = alert.Assigned_To__c;
             Id nextAssignee = null;
             Integer minWorkload = 2147483647;
@@ -65,12 +88,20 @@ public class AlertEscalationJob implements Schedulable {
 
             alert.Assigned_To__c = nextAssignee;
             alert.Assigned_Time__c = System.now();
-            workload.put(nextAssignee, workload.get(nextAssignee) + 1);
-            escalatedAlerts.add(alert);
+            changedAlerts.add(alert);
+            incrementWorkload(workload, nextAssignee);
         }
 
-        if (!escalatedAlerts.isEmpty()) {
-            update escalatedAlerts;
+        if (!changedAlerts.isEmpty()) {
+            update changedAlerts;
+        }
+    }
+
+    private static void incrementWorkload(Map<Id, Integer> workload, Id patrolId) {
+        if (!workload.containsKey(patrolId)) {
+            workload.put(patrolId, 1);
+        } else {
+            workload.put(patrolId, workload.get(patrolId) + 1);
         }
     }
 }

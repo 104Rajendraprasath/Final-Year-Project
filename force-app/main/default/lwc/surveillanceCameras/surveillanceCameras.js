@@ -79,6 +79,30 @@ export default class SurveillanceCameras extends LightningElement {
     }
 ];
 
+    @track patrols = [
+        { 
+            id: 'patrol1', 
+            name: 'Patrol Officer 1', 
+            lat: 10.8252, 
+            lng: 78.6905, 
+            status: 'Active'
+        },
+        { 
+            id: 'patrol2', 
+            name: 'Patrol Officer 2', 
+            lat: 10.8000, 
+            lng: 78.6850, 
+            status: 'Active'
+        },
+        { 
+            id: 'patrol3', 
+            name: 'Patrol Officer 3', 
+            lat: 10.8300, 
+            lng: 78.6950, 
+            status: 'Active'
+        }
+    ];
+
     connectedCallback() {
         this.initMarkers();
         this.loadPatrols();
@@ -108,10 +132,22 @@ export default class SurveillanceCameras extends LightningElement {
             title: `📷 ${cam.location}`,
             description: `Camera - ${cam.statusText}`,
             value: cam.id,
-            icon: 'utility:location'
+            icon: 'standard:camera'
         })));
         
-        // Add patrol markers
+        // Add hardcoded patrol markers
+        allMarkers = allMarkers.concat(this.patrols.map(patrol => ({
+            location: { 
+                Latitude: patrol.lat, 
+                Longitude: patrol.lng 
+            },
+            title: `👮 ${patrol.name}`,
+            description: `Patrol - ${patrol.status}`,
+            value: patrol.id,
+            icon: 'standard:user'
+        })));
+        
+        // Add dynamic patrol markers (from database)
         allMarkers = allMarkers.concat(this.patrolUsers.map((patrol, index) => ({
             location: { 
                 Latitude: patrol.latitude || 10.8252, 
@@ -120,7 +156,7 @@ export default class SurveillanceCameras extends LightningElement {
             title: `👮 ${patrol.name}`,
             description: `Patrol - Active`,
             value: `patrol_${patrol.id}`,
-            icon: 'utility:people'
+            icon: 'standard:user'
         })));
         
         this.mapMarkers = allMarkers;
@@ -143,6 +179,26 @@ export default class SurveillanceCameras extends LightningElement {
             };
             
             console.log('Centering map on:', selected.location);
+        }
+    }
+
+    handlePatrolClick(event) {
+        const patrolId = event.currentTarget.dataset.id;
+        const selected = this.patrols.find(p => p.id === patrolId);
+        
+        if (selected) {
+            // 1. Force the marker to be selected (opens the popup)
+            this.selectedMarkerValue = patrolId;
+
+            // 2. Create a NEW object reference to force map re-centering
+            this.mapCenter = {
+                location: { 
+                    Latitude: selected.lat, 
+                    Longitude: selected.lng 
+                }
+            };
+            
+            console.log('Centering map on patrol:', selected.name);
         }
     }
 
