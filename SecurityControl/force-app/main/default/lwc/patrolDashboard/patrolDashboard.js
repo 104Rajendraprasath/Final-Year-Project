@@ -1,6 +1,8 @@
 import { LightningElement, api, track } from 'lwc';
+import currentUserId from '@salesforce/user/Id';
 import getMyAlerts from '@salesforce/apex/SecurityDashboardController.getMyAlerts';
-import updateAlertStatus from '@salesforce/apex/SecurityDashboardController.updateAlertStatus';
+import assignAndAcknowledge from '@salesforce/apex/SecurityDashboardController.assignAndAcknowledge';
+import updatePatrolLocation from '@salesforce/apex/PatrolLocationService.updatePatrolLocation';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 
 export default class PatrolDashboard extends LightningElement {
@@ -11,7 +13,7 @@ export default class PatrolDashboard extends LightningElement {
 
     connectedCallback() {
         this.refreshAlerts();
-        this.timer = window.setInterval(() => { this.refreshAlerts(); }, 5000);
+        this.timer = window.setInterval(() => { this.refreshAlerts(); }, 30000);
     }
 
     disconnectedCallback() {
@@ -40,16 +42,76 @@ export default class PatrolDashboard extends LightningElement {
     }
 
     handleAcknowledge(event) {
-        const alertId = event.target.dataset.id;
-        updateAlertStatus({ alertId, status: 'Acknowledged' })
-            .then(() => {
-                this.showToast('Acknowledged', 'The alert has been acknowledged successfully.', 'success');
-                this.refreshAlerts();
-            })
-            .catch(error => {
-                this.showToast('Error', 'Unable to acknowledge the alert.', 'error');
-                console.error(error);
-            });
+        const alertId = event.currentTarget?.dataset?.id || event.target?.dataset?.id;
+        if (!alertId) {
+            this.showToast('Error', 'Cannot find the alert to acknowledge.', 'error');
+            return;
+        }
+        
+        // Get current location
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    const latitude = position.coords.latitude;
+                    const longitude = position.coords.longitude;
+                    
+                    // Update patrol location and acknowledge
+                    updatePatrolLocation({ userId: currentUserId, latitude, longitude })
+                        .then(() => {
+                            assignAndAcknowledge({ alertId, userId: currentUserId })
+                                .then(() => {
+                                    this.showToast(
+                                        'Acknowledged',
+                                        'Alert acknowledged and your location updated.',
+                                        'success'
+                                    );
+                                    this.refreshAlerts();
+                                })
+                                .catch(error => {
+                                    this.showToast('Error', 'Unable to acknowledge the alert.', 'error');
+                                    console.error(error);
+                                });
+                        })
+                        .catch(error => {
+                            console.error('Error updating location:', error);
+                            // Continue with acknowledgement even if location update fails
+                            assignAndAcknowledge({ alertId, userId: currentUserId })
+                                .then(() => {
+                                    this.showToast('Acknowledged', 'Alert acknowledged.', 'success');
+                                    this.refreshAlerts();
+                                })
+                                .catch(error => {
+                                    this.showToast('Error', 'Unable to acknowledge the alert.', 'error');
+                                    console.error(error);
+                                });
+                        });
+                },
+                (error) => {
+                    // Location not available, proceed with acknowledgement
+                    console.warn('Geolocation not available:', error);
+                    assignAndAcknowledge({ alertId, userId: currentUserId })
+                        .then(() => {
+                            this.showToast('Acknowledged', 'Alert acknowledged.', 'success');
+                            this.refreshAlerts();
+                        })
+                        .catch(error => {
+                            this.showToast('Error', 'Unable to acknowledge the alert.', 'error');
+                            console.error(error);
+                        });
+                }
+            );
+        } else {
+            // Fallback: acknowledge without location
+            assignAndAcknowledge({ alertId, userId: currentUserId })
+                .then(() => {
+                    this.showToast('Acknowledged', 'Alert acknowledged.', 'success');
+                    this.refreshAlerts();
+                })
+                .catch(error => {
+                    this.showToast('Error', 'Unable to acknowledge the alert.', 'error');
+                    console.error(error);
+                });
+        }
     }
 
     get hasAlerts() {
@@ -69,7 +131,7 @@ export default class PatrolDashboard extends LightningElement {
         }
     }
 
-    showToast(title, message, variant) {
-        this.dispatchEvent(new ShowToastEvent({ title, message, variant }));
+    showToast(title, message, variant, mode = 'dismissable') {
+        this.dispatchEvent(new ShowToastEvent({ title, message, variant, mode }));
     }
 }

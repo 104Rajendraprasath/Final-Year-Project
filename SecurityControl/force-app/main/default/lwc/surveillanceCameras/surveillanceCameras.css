@@ -65,6 +65,10 @@
     animation: pulse 2s infinite; 
 }
 
+.state-active { 
+    border-left: 6px solid #0070d2; 
+}
+
 /* Animation */
 @keyframes pulse {
     0% { background-color: #fff1f0; }

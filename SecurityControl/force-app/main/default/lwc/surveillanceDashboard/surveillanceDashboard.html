@@ -33,40 +33,22 @@
                                         </div>
                                     </template>
                                 </template>
-                                <template if:true={showModal}>
-                                <section role="dialog" class="slds-modal slds-fade-in-open">
-                                    <div class="slds-modal__container">
-
-                                        <header class="slds-modal__header">
-                                            <h2 class="slds-text-heading_medium">Assign Patrol</h2>
-                                        </header>
-
-                                        <div class="slds-modal__content slds-p-around_medium">
-                                            <lightning-combobox
-                                                label="Select Patrol"
-                                                options={patrolOptions}
-                                                value={selectedPatrolId}
-                                                onchange={handlePatrolChange}>
-                                            </lightning-combobox>
-                                        </div>
-
-                                        <footer class="slds-modal__footer">
-                                            <lightning-button label="Cancel" onclick={closeModal}></lightning-button>
+                                <template if:true={showAssignButton}>
+                                    <template if:true={cam.isPending}>
+                                        <div class="slds-m-top_small">
                                             <lightning-button 
-                                                label="Confirm" 
-                                                variant="brand"
-                                                onclick={confirmAssignment}>
+                                                label="Assign Patrol" 
+                                                variant="neutral" 
+                                                data-id={cam.alertId}
+                                                onclick={handleAssign}>
                                             </lightning-button>
-                                        </footer>
-
-                                    </div>
-                                </section>
-
-                                <div class="slds-backdrop slds-backdrop_open"></div>
-                            </template>
+                                        </div>
+                                    </template>
+                                </template>
 
                                 <!-- 🚨 THREAT INFO -->
                                 <div class="slds-m-top_small slds-text-color_error">
+                                    <strong>Alert Time:</strong> {cam.createdDate}<br/>
                                     <strong>Threat:</strong> {cam.message}<br/>
                                     <strong>Confidence:</strong> {cam.confidence}%
                                     <template if:true={cam.weapon}>
@@ -97,5 +79,32 @@
                 </template>
             </div>
         </div>
+
+        <template if:true={showModal}>
+            <section role="dialog" class="slds-modal slds-fade-in-open">
+                <div class="slds-modal__container">
+                    <header class="slds-modal__header">
+                        <h2 class="slds-text-heading_medium">Assign Patrol</h2>
+                    </header>
+                    <div class="slds-modal__content slds-p-around_medium">
+                        <lightning-combobox
+                            label="Select Patrol"
+                            options={patrolOptions}
+                            value={selectedPatrolId}
+                            onchange={handlePatrolChange}>
+                        </lightning-combobox>
+                    </div>
+                    <footer class="slds-modal__footer">
+                        <lightning-button label="Cancel" onclick={closeModal}></lightning-button>
+                        <lightning-button 
+                            label="Confirm" 
+                            variant="brand"
+                            onclick={confirmAssignment}>
+                        </lightning-button>
+                    </footer>
+                </div>
+            </section>
+            <div class="slds-backdrop slds-backdrop_open"></div>
+        </template>
     </lightning-card>   
 </template>

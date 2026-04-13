@@ -11,7 +11,7 @@ export default class ControlRoomDashboard extends LightningElement {
 
     connectedCallback() {
         this.refreshAlerts();
-        this.timer = window.setInterval(() => { this.refreshAlerts(); }, 5000);
+        this.timer = window.setInterval(() => { this.refreshAlerts(); }, 30000);
     }
 
     disconnectedCallback() {
@@ -61,33 +61,45 @@ export default class ControlRoomDashboard extends LightningElement {
     }
 
     dispatchToastForNewAlert(alert) {
-        this.dispatchEvent(new ShowToastEvent({
-            title: `New alert on camera ${alert.Camera_ID__c}`,
-            message: `Status: ${alert.Status__c} | Assigned to ${alert.assignedName}`,
-            variant: 'warning'
-        }));
+        this.showToast(
+            `New alert on camera ${alert.Camera_ID__c}`,
+            `Status: ${alert.Status__c} | Assigned to ${alert.assignedName}`,
+            'warning',
+            'pester'
+        );
     }
 
     dispatchToastForStatusChange(alert, previousStatus) {
         if (alert.Status__c === 'Acknowledged') {
-            this.dispatchEvent(new ShowToastEvent({
-                title: 'Alert acknowledged',
-                message: `Alert ${alert.Camera_ID__c} was acknowledged by ${alert.assignedName}.`,
-                variant: 'success'
-            }));
+            this.showToast(
+                'Alert acknowledged',
+                `Alert ${alert.Camera_ID__c} was acknowledged by ${alert.assignedName}.`,
+                'success',
+                'dismissable'
+            );
         } else if (alert.Status__c === 'Escalated') {
-            this.dispatchEvent(new ShowToastEvent({
-                title: 'Alert escalated',
-                message: `Alert ${alert.Camera_ID__c} was escalated and reassigned to ${alert.assignedName}.`,
-                variant: 'error'
-            }));
+            this.showToast(
+                'Alert escalated',
+                `Alert ${alert.Camera_ID__c} was escalated and reassigned to ${alert.assignedName}.`,
+                'error',
+                'sticky'
+            );
         } else {
-            this.dispatchEvent(new ShowToastEvent({
-                title: `Alert updated`,
-                message: `Alert ${alert.Camera_ID__c} status changed to ${alert.Status__c}.`,
-                variant: 'info'
-            }));
+            this.showToast(
+                `Alert updated`,
+                `Alert ${alert.Camera_ID__c} status changed to ${alert.Status__c}.`,
+                'info'
+            );
         }
+    }
+
+    showToast(title, message, variant, mode = 'dismissable') {
+        this.dispatchEvent(new ShowToastEvent({
+            title,
+            message,
+            variant,
+            mode
+        }));
     }
 
     getStatusClass(status) {

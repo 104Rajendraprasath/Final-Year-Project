@@ -31,6 +31,27 @@
                 <default>false</default>
                 <label>False Alarm</label>
             </value>
+            <value>
+                <fullName>Acknowledged</fullName>
+                <default>false</default>
+                <label>Acknowledged</label>
+            </value>
+            <value>
+                <fullName>Escalated</fullName>
+                <default>false</default>
+                <label>Escalated</label>
+            </value>
+            <value>
+                <fullName>Pending</fullName>
+                <default>false</default>
+                <label>Pending</label>
+            </value>
+            <value>
+                <fullName>On The Way</fullName>
+                <default>false</default>
+                <isActive>false</isActive>
+                <label>On The Way</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>

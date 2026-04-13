@@ -1,8 +1,9 @@
-
 import { LightningElement, api, track, wire } from 'lwc';
 import getLatestAlerts from '@salesforce/apex/SecurityDashboardController.getLatestAlerts';
 import assignAndAcknowledge from '@salesforce/apex/SecurityDashboardController.assignAndAcknowledge';
+import assignAlertToPatrol from '@salesforce/apex/SecurityDashboardController.assignAlertToPatrol';
 import getPatrolUsers from '@salesforce/apex/SecurityDashboardController.getPatrolUsers';
+import currentUserId from '@salesforce/user/Id';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { CurrentPageReference } from 'lightning/navigation';
 
@@ -98,23 +99,28 @@ export default class SurveillanceDashboard extends LightningElement {
 
         if (pageRef) {
             // App metadata from the page reference
-            appName = pageRef.attributes?.appTarget || pageRef.attributes?.appName || pageRef.attributes?.appId;
+            appName = pageRef.attributes?.appTarget?.toString?.() || pageRef.attributes?.appName?.toString?.() || pageRef.attributes?.appId?.toString?.() || pageRef.attributes?.apiName?.toString?.();
 
             // Sometimes the app context is exposed in state
             if (!appName) {
-                appName = pageRef.state?.app || pageRef.state?.c__appName || pageRef.state?.c__appTarget || pageRef.state?.c__appId;
+                appName = pageRef.state?.app?.toString?.() || pageRef.state?.c__appName?.toString?.() || pageRef.state?.c__appTarget?.toString?.() || pageRef.state?.c__appId?.toString?.() || pageRef.state?.c__app?.toString?.();
             }
         }
 
-        // Fallback to the browser URL and page title for cases where Lightning page apps do not expose appTarget
-        if (!appName && typeof window !== 'undefined') {
-            appName = window.location.href || window.location.pathname || document.title;
-        }
+        const href = typeof window !== 'undefined' ? window.location.href.toString().toLowerCase() : '';
+        const pageTitle = typeof document !== 'undefined' ? document.title.toString().toLowerCase() : '';
+        const pageRefType = pageRef?.type?.toString?.().toLowerCase() || '';
+        const nameText = (appName || '').toString().toLowerCase();
+
+        this.isPatrolApp = !!(
+            nameText.includes('patrol') ||
+            href.includes('patrol') ||
+            pageTitle.includes('patrol') ||
+            pageRefType.includes('patrol')
+        );
 
         console.log('Current Page Reference:', pageRef);
-        console.log('Resolved App Name / URL:', appName);
-
-        this.isPatrolApp = !!(appName && appName.toString().toLowerCase().includes('patrol'));
+        console.log('Resolved App Name / URL:', appName || href || pageTitle || pageRefType);
         console.log('isPatrolApp:', this.isPatrolApp);
     }
 
@@ -125,11 +131,8 @@ export default class SurveillanceDashboard extends LightningElement {
         return this.isPatrolApp;
     }
 
-    get showAcknowledgeButton() {
-        if (this.appVariant) {
-            return this.appVariant.toString().toLowerCase().includes('patrol');
-        }
-        return this.isPatrolApp;
+    get showAssignButton() {
+        return !this.showAcknowledgeButton;
     }
 
     // 🚀 FETCH ALERTS
@@ -161,18 +164,38 @@ export default class SurveillanceDashboard extends LightningElement {
         alerts.forEach(alert => {
             const camId = alert.Camera_ID__c;
             const alertId = alert.Id;
+            const currentStatus = alert.Status__c;
+            const previousStatus = this.alertTracker[alertId];
+            const statusChanged = previousStatus && previousStatus !== currentStatus;
 
-            // 🚨 NEW ALERT TOAST
-            if (!this.alertTracker[alertId]) {
-                this.alertTracker[alertId] = true;
+            if (!previousStatus) {
+                this.alertTracker[alertId] = currentStatus;
 
-                this.dispatchEvent(
-                    new ShowToastEvent({
-                        title: '🚨 New Alert',
-                        message: `Camera ${camId} detected threat`,
-                        variant: 'error'
-                    })
-                );
+                if (currentStatus === 'Escalated') {
+                    this.showToast(
+                        '🚨 Alert Escalated',
+                        `Camera ${camId} was escalated after no acknowledgement.`,
+                        'error',
+                        'sticky'
+                    );
+                } else if (currentStatus !== 'Acknowledged') {
+                    this.showToast(
+                        '🚨 New Alert',
+                        `Camera ${camId} detected threat`,
+                        'warning',
+                        'pester'
+                    );
+                }
+            } else if (statusChanged) {
+                this.alertTracker[alertId] = currentStatus;
+                if (currentStatus === 'Escalated') {
+                    this.showToast(
+                        '🚨 Alert Escalated',
+                        `Camera ${camId} was re-assigned and escalated.`,
+                        'error',
+                        alertId
+                    );
+                }
             }
 
             if (!seenCameras.has(camId)) {
@@ -183,21 +206,23 @@ export default class SurveillanceDashboard extends LightningElement {
                     updatedCameras[camIndex].statusClass = 'status-label status-alert';
                     updatedCameras[camIndex].hasThreat = true;
 
-                    updatedCameras[camIndex].message = alert.Message__c;
-                    updatedCameras[camIndex].confidence = alert.Confidence__c;
-                    updatedCameras[camIndex].weapon = alert.Weapon__c;
+                    if (alert.Status__c === 'Escalated') {
+                        updatedCameras[camIndex].statusText = '🚨 ESCALATED';
+                        updatedCameras[camIndex].statusClass = 'status-label status-escalated';
+                        updatedCameras[camIndex].severity = 'high';
+                    }
 
                     updatedCameras[camIndex].alertId = alertId;
                     updatedCameras[camIndex].status = alert.Status__c;
+                    updatedCameras[camIndex].createdDate = alert.CreatedDate ? new Date(alert.CreatedDate).toLocaleString() : null;
 
                     updatedCameras[camIndex].videoUrl = alert.Video_ID__c
                 ? `/sfc/servlet.shepherd/version/download/${alert.Video_ID__c}`
                 : null;
 
                     // ✅ BUTTON CONTROL
-                    updatedCameras[camIndex].showButtons =
-                        
-                        alert.Status__c !== 'Acknowledged';
+                    updatedCameras[camIndex].showButtons = alert.Status__c !== 'Acknowledged';
+                    updatedCameras[camIndex].isPending = alert.Status__c === 'Pending';
                 }
 
                 seenCameras.add(camId);
@@ -220,7 +245,36 @@ export default class SurveillanceDashboard extends LightningElement {
 
     // 🎯 CLICK ACKNOWLEDGE
     handleAcknowledge(event) {
-        this.selectedAlertId = event.target.dataset.id;
+        const alertId = event.currentTarget?.dataset?.id || event.target?.dataset?.id;
+        if (!alertId) {
+            this.showToast('Error', 'Unable to determine which alert to acknowledge.', 'error');
+            return;
+        }
+
+        this.selectedAlertId = alertId;
+        assignAndAcknowledge({
+            alertId: this.selectedAlertId,
+            userId: currentUserId
+        })
+        .then(() => {
+            this.showToast('Success', 'Alert acknowledged and assigned to you.', 'success');
+            this.fetchAlerts();
+        })
+        .catch(error => {
+            console.error(error);
+            this.showToast('Error', 'Unable to acknowledge alert.', 'error');
+        });
+    }
+
+    // 🎯 CLICK ASSIGN
+    handleAssign(event) {
+        const alertId = event.currentTarget?.dataset?.id || event.target?.dataset?.id;
+        if (!alertId) {
+            this.showToast('Error', 'Unable to determine which alert to assign.', 'error');
+            return;
+        }
+
+        this.selectedAlertId = alertId;
         this.showModal = true;
     }
 
@@ -236,25 +290,29 @@ export default class SurveillanceDashboard extends LightningElement {
             return;
         }
 
-        assignAndAcknowledge({
+        assignAlertToPatrol({
             alertId: this.selectedAlertId,
-            userId: this.selectedPatrolId
+            userId: this.selectedPatrolId,
+            
         })
         .then(() => {
             this.showModal = false;
-
-            this.showToast('Success', 'Patrol Assigned & Acknowledged', 'success');
-
+            this.selectedAlertId = null;
+            this.selectedPatrolId = null;
+            this.showToast('Success', 'Patrol assigned. Alert remains Pending until acknowledgement.', 'success', 'pester');
             this.fetchAlerts();
         })
         .catch(error => {
             console.error(error);
+            this.showToast('Error', 'Unable to assign patrol to alert.', 'error', 'sticky');
         });
     }
 
     // ❌ CLOSE MODAL
     closeModal() {
         this.showModal = false;
+        this.selectedAlertId = null;
+        this.selectedPatrolId = null;
     }
 
     // 🎯 CAMERA CARD CLICK
@@ -266,14 +324,18 @@ export default class SurveillanceDashboard extends LightningElement {
     }
 
     // 🔔 TOAST HELPER
-    showToast(title, message, variant) {
+    showToast(title, message, variant, mode = 'dismissable') {
         this.dispatchEvent(
             new ShowToastEvent({
                 title,
                 message,
-                variant
+                variant,
+                mode
             })
         );
+
+        // Custom notifications are not supported in this org's current Apex messaging API.
+        // Keep the toast display only and trigger flows from record automation if needed.
     }
 
     connectedCallback() {
@@ -281,7 +343,7 @@ export default class SurveillanceDashboard extends LightningElement {
         this.loadPatrolUsers();
         this.timer = setInterval(() => {
             this.fetchAlerts();
-        }, 5000);
+        }, 30000);
     }
 
     disconnectedCallback() {
